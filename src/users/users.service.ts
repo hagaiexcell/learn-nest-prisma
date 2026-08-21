@@ -15,15 +15,15 @@ export class UsersService {
     return this.prisma.user.findMany();
   }
 
-  findOne(id: string) {
+  findOne(id: number) {
     return this.prisma.user.findUnique({ where: { id } });
   }
 
-  update(id: string, updateUserDto: UpdateUserDto) {
+  update(id: number, updateUserDto: UpdateUserDto) {
     return this.prisma.user.update({ where: { id }, data: updateUserDto });
   }
 
-  remove(id: string) {
+  remove(id: number) {
     return this.prisma.user.delete({ where: { id } });
   }
 }
