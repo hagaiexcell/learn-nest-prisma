@@ -1,4 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
@@ -7,68 +11,30 @@ import { UpdateOrderDto } from './dto/update-order.dto';
 export class OrdersService {
   constructor(private prisma: PrismaService) {}
 
-  // payload
-  //   {
-  //   "userId": 1,
-  //   "items": [
-  //     {
-  //       "productId": 3,
-  //       "quantity": 2
-  //     },
-  //     {
-  //       "productId": 2,
-  //       "quantity": 1
-  //     }
-  //   ]
-  // }
-
-  // response
-  //   {
-  //     "id": 2,
-  //     "userId": 1,
-  //     "createdAt": "2026-08-20T10:26:18.150Z",
-  //     "updatedAt": "2026-08-20T10:26:18.150Z",
-  //     "user": {
-  //         "id": 1,
-  //         "email": "test@example.com",
-  //         "name": "Test User",
-  //         "createdAt": "2026-08-19T10:18:53.058Z",
-  //         "updatedAt": "2026-08-19T10:18:53.058Z"
-  //     },
-  //     "items": [
-  //         {
-  //             "id": 3,
-  //             "orderId": 2,
-  //             "productId": 3,
-  //             "quantity": 2,
-  //             "createdAt": "2026-08-20T10:26:18.150Z",
-  //             "updatedAt": "2026-08-20T10:26:18.150Z",
-  //             "product": {
-  //                 "id": 3,
-  //                 "name": "HP",
-  //                 "price": 5000,
-  //                 "createdAt": "2026-08-20T08:05:53.559Z",
-  //                 "updatedAt": "2026-08-20T08:05:53.559Z"
-  //             }
-  //         },
-  //         {
-  //             "id": 4,
-  //             "orderId": 2,
-  //             "productId": 2,
-  //             "quantity": 1,
-  //             "createdAt": "2026-08-20T10:26:18.150Z",
-  //             "updatedAt": "2026-08-20T10:26:18.150Z",
-  //             "product": {
-  //                 "id": 2,
-  //                 "name": "Laptop",
-  //                 "price": 1000,
-  //                 "createdAt": "2026-08-20T07:37:10.673Z",
-  //                 "updatedAt": "2026-08-20T07:37:10.673Z"
-  //             }
-  //         }
-  //     ]
-  // }
   async create(createOrderDto: CreateOrderDto) {
+    // Validate user exists (not deleted)
+    const user = await this.prisma.user.findUnique({
+      where: { id: createOrderDto.userId },
+    });
+    if (!user || user.deletedAt) {
+      throw new NotFoundException(
+        `User with id ${createOrderDto.userId} not found`,
+      );
+    }
+
+    // Validate all products exist (not deleted)
+    const productIds = createOrderDto.items.map((item) => item.productId);
+    const products = await this.prisma.product.findMany({
+      where: {
+        id: { in: productIds },
+        deletedAt: null,
+      },
+    });
+
+    if (products.length !== productIds.length) {
+      throw new BadRequestException('Some products not found or deleted');
+    }
+
     return this.prisma.order.create({
       data: {
         userId: createOrderDto.userId,
@@ -89,6 +55,7 @@ export class OrdersService {
 
   findAll() {
     return this.prisma.order.findMany({
+      where: { deletedAt: null }, // ← Only non-deleted
       include: {
         user: true,
         items: {
@@ -100,8 +67,8 @@ export class OrdersService {
     });
   }
 
-  findOne(id: number) {
-    return this.prisma.order.findUnique({
+  async findOne(id: number) {
+    const order = await this.prisma.order.findUnique({
       where: { id },
       include: {
         user: true,
@@ -112,9 +79,17 @@ export class OrdersService {
         },
       },
     });
+
+    if (!order || order.deletedAt) {
+      throw new NotFoundException(`Order with id ${id} not found`);
+    }
+
+    return order;
   }
 
-  update(id: number, updateOrderDto: UpdateOrderDto) {
+  async update(id: number, updateOrderDto: UpdateOrderDto) {
+    await this.findOne(id);
+
     return this.prisma.order.update({
       where: { id },
       data: {
@@ -131,12 +106,13 @@ export class OrdersService {
     });
   }
 
-  remove(id: number) {
-    return this.prisma.order.delete({
+  async remove(id: number) {
+    await this.findOne(id);
+
+    // Soft delete
+    return this.prisma.order.update({
       where: { id },
-      include: {
-        items: true,
-      },
+      data: { deletedAt: new Date() },
     });
   }
 }
