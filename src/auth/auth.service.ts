@@ -11,6 +11,8 @@ import * as jwt from 'jsonwebtoken';
 export class AuthService {
   constructor(private prisma: PrismaService) {}
 
+  private readonly secret = process.env.JWT_SECRET || 'your-secret-key';
+
   async register(email: string, password: string, name?: string) {
     // Check if user already exists
     const existingUser = await this.prisma.user.findUnique({
@@ -24,12 +26,17 @@ export class AuthService {
 
     // Create new user
     const newUser = await this.prisma.user.create({
-      data: { email, password: hashedPassword, name },
+      data: { email, password: hashedPassword, name, role: 'user' }, // Default role is 'user'
     });
 
     const token = this.generateToken(newUser.id); // Implement token generation logic
     return {
-      user: { id: newUser.id, email: newUser.email, name: newUser.name },
+      user: {
+        id: newUser.id,
+        email: newUser.email,
+        name: newUser.name,
+        role: newUser.role,
+      },
       token,
     };
   }
@@ -52,20 +59,16 @@ export class AuthService {
   }
 
   private generateToken(userId: number) {
-    const payload = { sub: userId };
-    const token = jwt.sign(
-      payload,
-      process.env.JWT_SECRET || 'secret',
-      {
-        expiresIn: '7d',
-      },
-    );
+    const payload = { userId };
+    const token = jwt.sign(payload, this.secret , {
+      expiresIn: '7d',
+    });
     return token;
   }
-  
+
   async validateToken(token: string): Promise<{ userId: number }> {
     try {
-      const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret') as {
+      const decoded = jwt.verify(token, this.secret) as {
         userId: number;
       };
       return decoded;

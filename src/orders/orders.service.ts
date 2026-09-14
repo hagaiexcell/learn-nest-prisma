@@ -35,21 +35,43 @@ export class OrdersService {
       throw new BadRequestException('Some products not found or deleted');
     }
 
-    return this.prisma.order.create({
-      data: {
-        userId: createOrderDto.userId,
-        items: {
-          create: createOrderDto.items,
-        },
-      },
-      include: {
-        user: true,
-        items: {
-          include: {
-            product: true,
+    // Check stock availability
+    for (const item of createOrderDto.items) {
+      const product = products.find((p) => p.id === item.productId);
+      if (product!.stock < item.quantity) {
+        throw new BadRequestException(
+          `Insufficient stock for product ${product!.name}`,
+        );
+      }
+    }
+    return await this.prisma.$transaction(async (tx) => {
+      // Create order
+      const order = await tx.order.create({
+        data: {
+          userId: createOrderDto.userId,
+          items: {
+            create: createOrderDto.items,
           },
         },
-      },
+        include: {
+          user: true,
+          items: {
+            include: {
+              product: true,
+            },
+          },
+        },
+      });
+
+      // Decrease product stock
+      for (const item of createOrderDto.items) {
+        await tx.product.update({
+          where: { id: item.productId },
+          data: { stock: { decrement: item.quantity } },
+        });
+      }
+
+      return order;
     });
   }
 

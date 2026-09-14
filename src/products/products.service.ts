@@ -64,6 +64,13 @@ export class ProductsService {
     });
   }
 
+  async updateStock(id: number, stock: number) {
+    return this.prisma.product.update({
+      where: { id },
+      data: { stock },
+    });
+  }
+
   async remove(id: number) {
     await this.findOne(id);
 
